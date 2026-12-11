@@ -1,9 +1,13 @@
 package com.gadlyworks.stencilstudio
 
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -18,13 +22,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class EditorSettings(
@@ -34,46 +43,58 @@ private data class EditorSettings(
     val grayscale: Boolean = false,
     val thresholdEnabled: Boolean = false,
     val rotation: Int = 0,
-    val flipHorizontal: Boolean = false
+    val flipHorizontal: Boolean = false,
+    val cropLeft: Float = 0f,
+    val cropTop: Float = 0f,
+    val cropRight: Float = 0f,
+    val cropBottom: Float = 0f
 )
 
 @Composable
 fun ImageEditorScreen() {
     val context = LocalContext.current
-
     var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var settings by remember { mutableStateOf(EditorSettings()) }
-    var statusMessage by remember { mutableStateOf("Import an image to begin.") }
+    var previewZoom by remember { mutableFloatStateOf(1f) }
+    var sliderEditing by remember { mutableStateOf(false) }
 
     val undoHistory = remember { mutableStateListOf<EditorSettings>() }
     val redoHistory = remember { mutableStateListOf<EditorSettings>() }
 
-    // These snapshots make each slider drag a single Undo step.
-    var brightnessSnapshot by remember { mutableStateOf<EditorSettings?>(null) }
-    var contrastSnapshot by remember { mutableStateOf<EditorSettings?>(null) }
-    var thresholdSnapshot by remember { mutableStateOf<EditorSettings?>(null) }
-
-    fun addUndoSnapshot(snapshot: EditorSettings) {
-        undoHistory.add(snapshot)
+    fun pushHistory() {
+        undoHistory.add(settings)
         if (undoHistory.size > 40) undoHistory.removeAt(0)
         redoHistory.clear()
     }
 
     fun updateSettings(newSettings: EditorSettings) {
         if (newSettings == settings) return
-        addUndoSnapshot(settings)
+        pushHistory()
         settings = newSettings
-        statusMessage = "Adjustment applied."
     }
 
-    fun finishSlider(snapshot: EditorSettings?) {
-        if (snapshot != null && snapshot != settings) {
-            addUndoSnapshot(snapshot)
+    fun updateFromSlider(newSettings: EditorSettings) {
+        if (!sliderEditing) {
+            pushHistory()
+            sliderEditing = true
+        }
+        settings = newSettings
+    }
+
+    fun undo() {
+        if (undoHistory.isNotEmpty()) {
+            redoHistory.add(settings)
+            settings = undoHistory.removeAt(undoHistory.lastIndex)
+            sliderEditing = false
         }
     }
 
-    val previewBitmap = remember(originalBitmap, settings) {
-        originalBitmap?.let { processStencilImage(it, settings) }
+    fun redo() {
+        if (redoHistory.isNotEmpty()) {
+            undoHistory.add(settings)
+            settings = redoHistory.removeAt(redoHistory.lastIndex)
+            sliderEditing = false
+        }
     }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -81,48 +102,69 @@ fun ImageEditorScreen() {
     ) { uri ->
         if (uri != null) {
             try {
-                val decoded = context.contentResolver.openInputStream(uri)?.use {
+                val bitmap = context.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it)
                 }
-                if (decoded != null) {
-                    originalBitmap = decoded.copy(Bitmap.Config.ARGB_8888, true)
+                if (bitmap != null) {
+                    originalBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, true)
                     settings = EditorSettings()
                     undoHistory.clear()
                     redoHistory.clear()
-                    brightnessSnapshot = null
-                    contrastSnapshot = null
-                    thresholdSnapshot = null
-                    statusMessage = "Image imported successfully."
+                    previewZoom = 1f
                 } else {
-                    statusMessage = "Could not read that image. Try another file."
+                    Toast.makeText(context, "Unable to open this image.", Toast.LENGTH_SHORT).show()
                 }
-            } catch (exception: Exception) {
-                statusMessage = "Import failed: ${exception.localizedMessage ?: "unknown error"}"
+            } catch (e: Exception) {
+                Toast.makeText(context, "Image import failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("image/png")
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val bitmap = previewBitmap
-                if (bitmap == null) {
-                    statusMessage = "There is no image to export."
-                } else {
-                    val saved = context.contentResolver.openOutputStream(uri)?.use { output ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-                    } ?: false
-                    statusMessage = if (saved) {
-                        "PNG stencil exported successfully."
-                    } else {
-                        "Export failed. Please try again."
-                    }
+    val previewBitmap = remember(originalBitmap, settings) {
+        originalBitmap?.let { processStencilImage(it, settings) }
+    }
+
+    fun exportPng() {
+        val bitmap = previewBitmap
+        if (bitmap == null) {
+            Toast.makeText(context, "Import an image first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val fileName = "StencilStudio_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Stencil Studio")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
-            } catch (exception: Exception) {
-                statusMessage = "Export failed: ${exception.localizedMessage ?: "unknown error"}"
             }
+            val uri = context.contentResolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values
+            )
+            if (uri == null) {
+                Toast.makeText(context, "Could not create the PNG file.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val saved = context.contentResolver.openOutputStream(uri)?.use { output ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            } ?: false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val completed = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                context.contentResolver.update(uri, completed, null, null)
+            }
+            Toast.makeText(
+                context,
+                if (saved) "PNG saved to Pictures/Stencil Studio" else "PNG export failed.",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -131,7 +173,7 @@ fun ImageEditorScreen() {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(15.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -140,18 +182,9 @@ fun ImageEditorScreen() {
         ) {
             Column {
                 Text("IMAGE EDITOR", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Prepare and export your tattoo stencil",
-                    color = ComposeColor(0xFF999BA5),
-                    fontSize = 12.sp
-                )
+                Text("Crop, adjust and prepare tattoo artwork", color = ComposeColor(0xFF999BA5), fontSize = 12.sp)
             }
-            Icon(
-                Icons.Default.Edit,
-                contentDescription = null,
-                tint = ComposeColor(0xFFB68CFF),
-                modifier = Modifier.size(28.dp)
-            )
+            Icon(Icons.Default.Edit, contentDescription = null, tint = ComposeColor(0xFFB68CFF), modifier = Modifier.size(28.dp))
         }
 
         Row(
@@ -170,28 +203,10 @@ fun ImageEditorScreen() {
                 Spacer(Modifier.width(6.dp))
                 Text("Import")
             }
-            OutlinedButton(
-                onClick = {
-                    if (undoHistory.isNotEmpty()) {
-                        redoHistory.add(settings)
-                        settings = undoHistory.removeAt(undoHistory.lastIndex)
-                        statusMessage = "Undo completed."
-                    }
-                },
-                enabled = undoHistory.isNotEmpty()
-            ) {
+            OutlinedButton(onClick = { undo() }, enabled = undoHistory.isNotEmpty()) {
                 Icon(Icons.Default.Undo, contentDescription = "Undo")
             }
-            OutlinedButton(
-                onClick = {
-                    if (redoHistory.isNotEmpty()) {
-                        undoHistory.add(settings)
-                        settings = redoHistory.removeAt(redoHistory.lastIndex)
-                        statusMessage = "Redo completed."
-                    }
-                },
-                enabled = redoHistory.isNotEmpty()
-            ) {
+            OutlinedButton(onClick = { redo() }, enabled = redoHistory.isNotEmpty()) {
                 Icon(Icons.Default.Redo, contentDescription = "Redo")
             }
         }
@@ -202,56 +217,80 @@ fun ImageEditorScreen() {
             modifier = Modifier.fillMaxWidth().height(300.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ComposeColor(0xFF15161A)),
+                modifier = Modifier.fillMaxSize().background(ComposeColor(0xFF15161A)),
                 contentAlignment = Alignment.Center
             ) {
                 if (previewBitmap != null) {
                     Image(
                         bitmap = previewBitmap.asImageBitmap(),
                         contentDescription = "Edited tattoo image preview",
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp)
+                            .graphicsLayer {
+                                scaleX = previewZoom
+                                scaleY = previewZoom
+                            },
                         contentScale = ContentScale.Fit
                     )
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.AddPhotoAlternate,
-                            contentDescription = null,
-                            tint = ComposeColor(0xFF777985),
-                            modifier = Modifier.size(48.dp)
-                        )
+                        Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = ComposeColor(0xFF777985), modifier = Modifier.size(48.dp))
                         Spacer(Modifier.height(10.dp))
                         Text("No image selected", color = ComposeColor(0xFF999BA5))
-                        Text(
-                            "Import a tattoo design to begin",
-                            color = ComposeColor(0xFF777985),
-                            fontSize = 11.sp
-                        )
+                        Text("Import a tattoo design to begin", color = ComposeColor(0xFF777985), fontSize = 11.sp)
                     }
                 }
             }
         }
 
-        Text(
-            statusMessage,
-            color = ComposeColor(0xFFB68CFF),
-            fontSize = 12.sp
-        )
-
         if (originalBitmap != null) {
-            Text(
-                "IMAGE TRANSFORM",
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = ComposeColor(0xFF999BA5)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("PREVIEW ZOOM", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
+                Text("${(previewZoom * 100).roundToInt()}%", color = ComposeColor(0xFFB68CFF), fontSize = 12.sp)
+            }
+            Slider(
+                value = previewZoom,
+                onValueChange = { previewZoom = it },
+                valueRange = 0.5f..2.5f
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Text("CROP IMAGE", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
+            Text("Trim unwanted edges. Cropping changes the exported image.", color = ComposeColor(0xFF999BA5), fontSize = 11.sp)
+
+            EditorSlider("Crop left", settings.cropLeft, 0f..0.4f, "${(settings.cropLeft * 100).roundToInt()}% left", {
+                updateFromSlider(settings.copy(cropLeft = it.coerceAtMost(0.9f - settings.cropRight)))
+            }, { sliderEditing = false })
+
+            EditorSlider("Crop right", settings.cropRight, 0f..0.4f, "${(settings.cropRight * 100).roundToInt()}% right", {
+                updateFromSlider(settings.copy(cropRight = it.coerceAtMost(0.9f - settings.cropLeft)))
+            }, { sliderEditing = false })
+
+            EditorSlider("Crop top", settings.cropTop, 0f..0.4f, "${(settings.cropTop * 100).roundToInt()}% top", {
+                updateFromSlider(settings.copy(cropTop = it.coerceAtMost(0.9f - settings.cropBottom)))
+            }, { sliderEditing = false })
+
+            EditorSlider("Crop bottom", settings.cropBottom, 0f..0.4f, "${(settings.cropBottom * 100).roundToInt()}% bottom", {
+                updateFromSlider(settings.copy(cropBottom = it.coerceAtMost(0.9f - settings.cropTop)))
+            }, { sliderEditing = false })
+
+            OutlinedButton(
+                onClick = {
+                    updateSettings(settings.copy(cropLeft = 0f, cropTop = 0f, cropRight = 0f, cropBottom = 0f))
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
+                Icon(Icons.Default.Crop, contentDescription = null)
+                Spacer(Modifier.width(7.dp))
+                Text("Reset Crop")
+            }
+
+            Text("IMAGE TRANSFORM", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 EditorActionButton("Rotate", Icons.Default.RotateRight, Modifier.weight(1f)) {
                     updateSettings(settings.copy(rotation = (settings.rotation + 90) % 360))
                 }
@@ -260,146 +299,71 @@ fun ImageEditorScreen() {
                 }
                 EditorActionButton("Reset", Icons.Default.RestartAlt, Modifier.weight(1f)) {
                     updateSettings(EditorSettings())
+                    previewZoom = 1f
                 }
             }
 
             HorizontalDivider(color = ComposeColor(0xFF30323A))
+            Text("IMAGE ADJUSTMENTS", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
 
-            Text(
-                "IMAGE ADJUSTMENTS",
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = ComposeColor(0xFF999BA5)
-            )
+            EditorSlider("Brightness", settings.brightness, -100f..100f, settings.brightness.roundToInt().toString(), {
+                updateFromSlider(settings.copy(brightness = it))
+            }, { sliderEditing = false })
 
-            EditorSlider(
-                label = "Brightness",
-                value = settings.brightness,
-                valueRange = -100f..100f,
-                displayValue = settings.brightness.roundToInt().toString(),
-                onValueChange = {
-                    if (brightnessSnapshot == null) brightnessSnapshot = settings
-                    settings = settings.copy(brightness = it)
-                },
-                onValueChangeFinished = {
-                    finishSlider(brightnessSnapshot)
-                    brightnessSnapshot = null
-                }
-            )
-
-            EditorSlider(
-                label = "Contrast",
-                value = settings.contrast,
-                valueRange = 0.5f..2f,
-                displayValue = "%.2f".format(settings.contrast),
-                onValueChange = {
-                    if (contrastSnapshot == null) contrastSnapshot = settings
-                    settings = settings.copy(contrast = it)
-                },
-                onValueChangeFinished = {
-                    finishSlider(contrastSnapshot)
-                    contrastSnapshot = null
-                }
-            )
+            EditorSlider("Contrast", settings.contrast, 0.5f..2f, "%.2f".format(settings.contrast), {
+                updateFromSlider(settings.copy(contrast = it))
+            }, { sliderEditing = false })
 
             HorizontalDivider(color = ComposeColor(0xFF30323A))
+            Text("STENCIL PROCESSING", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
 
-            Text(
-                "STENCIL PROCESSING",
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = ComposeColor(0xFF999BA5)
-            )
-
-            EditorSwitch(
-                title = "Grayscale",
-                description = "Convert image to shades of gray",
-                checked = settings.grayscale,
-                onCheckedChange = { updateSettings(settings.copy(grayscale = it)) }
-            )
-
-            EditorSwitch(
-                title = "Black and white threshold",
-                description = "Convert pixels into solid black or white",
-                checked = settings.thresholdEnabled,
-                onCheckedChange = {
-                    updateSettings(settings.copy(thresholdEnabled = it))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Grayscale", fontWeight = FontWeight.Medium)
+                    Text("Convert image to shades of gray", color = ComposeColor(0xFF999BA5), fontSize = 11.sp)
                 }
-            )
+                Switch(checked = settings.grayscale, onCheckedChange = { updateSettings(settings.copy(grayscale = it)) })
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Black and white threshold", fontWeight = FontWeight.Medium)
+                    Text("Convert pixels into black or white", color = ComposeColor(0xFF999BA5), fontSize = 11.sp)
+                }
+                Switch(checked = settings.thresholdEnabled, onCheckedChange = { updateSettings(settings.copy(thresholdEnabled = it)) })
+            }
 
             if (settings.thresholdEnabled) {
-                EditorSlider(
-                    label = "Threshold level",
-                    value = settings.threshold,
-                    valueRange = 0f..255f,
-                    displayValue = settings.threshold.roundToInt().toString(),
-                    onValueChange = {
-                        if (thresholdSnapshot == null) thresholdSnapshot = settings
-                        settings = settings.copy(threshold = it)
-                    },
-                    onValueChangeFinished = {
-                        finishSlider(thresholdSnapshot)
-                        thresholdSnapshot = null
-                    }
-                )
+                EditorSlider("Threshold level", settings.threshold, 0f..255f, settings.threshold.roundToInt().toString(), {
+                    updateFromSlider(settings.copy(threshold = it))
+                }, { sliderEditing = false })
+            }
+
+            Button(
+                onClick = { exportPng() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = ComposeColor(0xFFB68CFF), contentColor = ComposeColor(0xFF17131F))
+            ) {
+                Icon(Icons.Default.SaveAlt, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Export Stencil as PNG")
             }
 
             OutlinedButton(
-                onClick = { updateSettings(EditorSettings()) },
+                onClick = {
+                    updateSettings(EditorSettings())
+                    previewZoom = 1f
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.RestartAlt, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Reset All Adjustments")
             }
-
-            Button(
-                onClick = { exportLauncher.launch("stencil-studio.png") },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = previewBitmap != null,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ComposeColor(0xFFB68CFF),
-                    contentColor = ComposeColor(0xFF17131F)
-                )
-            ) {
-                Icon(Icons.Default.FileDownload, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Export Stencil as PNG")
-            }
-
-            Text(
-                "Export saves the currently displayed processed image as a PNG file.",
-                color = ComposeColor(0xFF999BA5),
-                fontSize = 11.sp
-            )
         } else {
-            Text(
-                "Import an image to unlock the editing controls.",
-                color = ComposeColor(0xFF999BA5),
-                fontSize = 12.sp
-            )
+            Text("Import an image to unlock the editing controls.", color = ComposeColor(0xFF999BA5), fontSize = 12.sp)
         }
-
         Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun EditorSwitch(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(description, color = ComposeColor(0xFF999BA5), fontSize = 11.sp)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -413,16 +377,9 @@ private fun EditorSlider(
     onValueChangeFinished: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(
-                displayValue,
-                color = ComposeColor(0xFFB68CFF),
-                fontSize = 12.sp
-            )
+            Text(displayValue, color = ComposeColor(0xFFB68CFF), fontSize = 12.sp)
         }
         Slider(
             value = value,
@@ -447,46 +404,33 @@ private fun EditorActionButton(
     }
 }
 
-private fun processStencilImage(
-    source: Bitmap,
-    settings: EditorSettings
-): Bitmap {
-    val matrix = Matrix()
-    val centerX = source.width / 2f
-    val centerY = source.height / 2f
+private fun processStencilImage(source: Bitmap, settings: EditorSettings): Bitmap {
+    val left = (source.width * settings.cropLeft).roundToInt().coerceIn(0, source.width - 1)
+    val top = (source.height * settings.cropTop).roundToInt().coerceIn(0, source.height - 1)
+    val right = (source.width * (1f - settings.cropRight)).roundToInt().coerceIn(left + 1, source.width)
+    val bottom = (source.height * (1f - settings.cropBottom)).roundToInt().coerceIn(top + 1, source.height)
 
-    matrix.postRotate(settings.rotation.toFloat(), centerX, centerY)
-    if (settings.flipHorizontal) {
-        matrix.postScale(-1f, 1f, centerX, centerY)
+    val cropped = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+    val matrix = Matrix().apply {
+        postRotate(settings.rotation.toFloat(), cropped.width / 2f, cropped.height / 2f)
+        if (settings.flipHorizontal) postScale(-1f, 1f, cropped.width / 2f, cropped.height / 2f)
     }
-
-    val transformed = Bitmap.createBitmap(
-        source, 0, 0, source.width, source.height, matrix, true
-    )
-
+    val transformed = Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true)
     val width = transformed.width
     val height = transformed.height
     val pixels = IntArray(width * height)
     transformed.getPixels(pixels, 0, width, 0, 0, width, height)
 
-    val contrastFactor = settings.contrast
-    val brightnessOffset = settings.brightness
-    val threshold = settings.threshold
-
     for (i in pixels.indices) {
         val pixel = pixels[i]
         val alpha = Color.alpha(pixel)
-
         var red = Color.red(pixel).toFloat()
         var green = Color.green(pixel).toFloat()
         var blue = Color.blue(pixel).toFloat()
 
-        red = ((red - 128f) * contrastFactor + 128f + brightnessOffset)
-            .coerceIn(0f, 255f)
-        green = ((green - 128f) * contrastFactor + 128f + brightnessOffset)
-            .coerceIn(0f, 255f)
-        blue = ((blue - 128f) * contrastFactor + 128f + brightnessOffset)
-            .coerceIn(0f, 255f)
+        red = ((red - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+        green = ((green - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+        blue = ((blue - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
 
         if (settings.grayscale || settings.thresholdEnabled) {
             val gray = 0.299f * red + 0.587f * green + 0.114f * blue
@@ -494,20 +438,13 @@ private fun processStencilImage(
             green = gray
             blue = gray
         }
-
         if (settings.thresholdEnabled) {
-            val value = if (red >= threshold) 255 else 0
-            red = value.toFloat()
-            green = value.toFloat()
-            blue = value.toFloat()
+            val value = if (red >= settings.threshold) 255f else 0f
+            red = value
+            green = value
+            blue = value
         }
-
-        pixels[i] = Color.argb(
-            alpha,
-            red.roundToInt(),
-            green.roundToInt(),
-            blue.roundToInt()
-        )
+        pixels[i] = Color.argb(alpha, red.roundToInt(), green.roundToInt(), blue.roundToInt())
     }
 
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
