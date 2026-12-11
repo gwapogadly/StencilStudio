@@ -495,7 +495,7 @@ private fun processStencilImage(source: Bitmap, settings: EditorSettings): Bitma
             val value = gray[index]
             val edgeValue = edge(x, y)
             val black = when (settings.stencilMode) {
-                StencilMode.ORIGINAL -> if (settings.thresholdEnabled) value < threshold else value
+                StencilMode.ORIGINAL -> if (settings.thresholdEnabled) { if (value < threshold) 0 else 255 } else value
                 StencilMode.CLEAN_LINE -> if (edgeValue > (180 + (1f - strength) * 650f)) 0 else 255
                 StencilMode.BLACKWORK -> if (value < (threshold + (1f - strength) * 70f).coerceIn(20f, 245f)) 0 else 255
                 StencilMode.DOTWORK -> {
