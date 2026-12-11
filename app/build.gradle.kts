@@ -45,7 +45,7 @@ android {
 }
 
 dependencies {
-    implementation("com.google.ai.edge.litert:litert:2.4.1")
+    implementation("com.google.ai.edge.litert:litert:2.2.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.11.0")
 
