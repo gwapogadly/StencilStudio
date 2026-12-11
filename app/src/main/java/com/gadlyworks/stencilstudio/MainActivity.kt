@@ -182,8 +182,71 @@ fun StencilStudioApp() {
                     .padding(padding)
             ) {
                 when (currentPage) {
-                    StudioPage.HOME -> HomeScreen(
-                        onNavigate = { currentPage = it }
+
+    StudioPage.HOME -> HomeScreen(
+        onNavigate = { currentPage = it }
+    )
+
+    StudioPage.STUDIO -> ImageEditorScreen()
+
+    StudioPage.PRINT -> WorkspaceScreen(
+        title = "Print Workspace",
+        subtitle = "Prepare your stencil before printing.",
+        icon = Icons.Default.Print,
+        features = listOf(
+            "Print preview",
+            "Paper size and orientation",
+            "Darkness and density controls",
+            "Print queue",
+            "Large tattoo page tiling"
+        )
+    )
+
+    StudioPage.PROJECTS -> WorkspaceScreen(
+        title = "Your Projects",
+        subtitle = "Your saved stencil projects will appear here.",
+        icon = Icons.Default.FolderOpen,
+        features = listOf(
+            "Saved designs",
+            "Recent projects",
+            "Project search",
+            "Print history"
+        )
+    )
+
+    StudioPage.MORE -> MoreScreen(
+        onNavigate = { currentPage = it }
+    )
+
+    StudioPage.BLUETOOTH -> BluetoothScreen()
+
+    StudioPage.SETTINGS -> WorkspaceScreen(
+        title = "Application Settings",
+        subtitle = "Manage your application preferences.",
+        icon = Icons.Default.Settings,
+        features = listOf(
+            "General preferences",
+            "Editor preferences",
+            "Printer preferences",
+            "AI model management",
+            "About Stencil Studio"
+        )
+    )
+
+    StudioPage.TOOLS -> WorkspaceScreen(
+        title = "Stencil Tools",
+        subtitle = "Additional tools for tattoo preparation.",
+        icon = Icons.Default.Build,
+        features = listOf(
+            "Background remover",
+            "Image upscaler",
+            "Tattoo size calculator",
+            "DPI calculator",
+            "Stencil preview",
+            "Batch processing"
+        )
+    )
+                }
                     )
 
                     StudioPage.STUDIO -> ImageEditorScreen()
