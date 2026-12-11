@@ -186,17 +186,7 @@ fun StencilStudioApp() {
                         onNavigate = { currentPage = it }
                     )
 
-                    StudioPage.STUDIO -> WorkspaceScreen(
-                        title = "Tattoo Studio",
-                        subtitle = "Create and prepare your tattoo stencils.",
-                        icon = Icons.Default.Draw,
-                        features = listOf(
-                            "Image editing workspace",
-                            "Stencil effect controls",
-                            "Background removal",
-                            "Undo and redo",
-                            "Image import and export"
-                        )
+                    StudioPage.STUDIO -> ImageEditorScreen()
                     )
 
                     StudioPage.PRINT -> WorkspaceScreen(
