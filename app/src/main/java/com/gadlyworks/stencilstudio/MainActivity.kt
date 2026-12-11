@@ -40,8 +40,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class StudioPage {
     HOME, STUDIO, PRINT, PROJECTS, MORE,
-    BLUETOOTH, SETTINGS, TOOLS
-}
+    BLUETOOTH, SETTINGS, TOOLS, AI_MODELS
 
 private data class NavigationItem(
     val page: StudioPage,
@@ -71,6 +70,7 @@ fun StencilStudioApp() {
         StudioPage.PROJECTS -> "MY PROJECTS"
         StudioPage.MORE -> "MORE"
         StudioPage.BLUETOOTH -> "PRINTER CONNECTION"
+        StudioPage.AI_MODELS -> "OFFLINE AI MODELS"
         StudioPage.SETTINGS -> "SETTINGS"
         StudioPage.TOOLS -> "TOOLS"
     }
@@ -189,7 +189,7 @@ fun StencilStudioApp() {
                     StudioPage.HOME -> HomeScreen(
                         onNavigate = { currentPage = it }
                     )
-
+                    StudioPage.AI_MODELS -> AIModelScreen()
                     StudioPage.STUDIO -> ImageEditorScreen()
 
                     StudioPage.PRINT -> WorkspaceScreen(
@@ -219,7 +219,16 @@ fun StencilStudioApp() {
 
                     StudioPage.MORE -> MoreScreen(
                         onNavigate = { currentPage = it }
-                    )
+                    ) 
+                    item {
+    MenuFeatureCard(
+        "Offline AI Models",
+        "Import and manage on-device AI models",
+        Icons.Default.AutoAwesome
+    ) {
+        onNavigate(StudioPage.AI_MODELS)
+    }
+                    }
 
                     StudioPage.BLUETOOTH -> BluetoothScreen()
 
