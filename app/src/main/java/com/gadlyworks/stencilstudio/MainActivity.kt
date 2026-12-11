@@ -1,3 +1,4 @@
+
 package com.gadlyworks.stencilstudio
 
 import android.os.Bundle
@@ -42,26 +43,12 @@ private enum class StudioPage {
     BLUETOOTH, SETTINGS, TOOLS, AI_MODELS
 }
 
-private data class NavigationItem(
-    val page: StudioPage,
-    val label: String,
-    val icon: ImageVector
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StencilStudioApp() {
     var currentPage by remember {
         mutableStateOf(StudioPage.HOME)
     }
-
-    val bottomItems = listOf(
-        NavigationItem(StudioPage.HOME, "Home", Icons.Default.Home),
-        NavigationItem(StudioPage.STUDIO, "Studio", Icons.Default.Edit),
-        NavigationItem(StudioPage.PRINT, "Print", Icons.Default.Print),
-        NavigationItem(StudioPage.PROJECTS, "Projects", Icons.Default.Folder),
-        NavigationItem(StudioPage.MORE, "More", Icons.Default.GridView)
-    )
 
     val pageTitle = when (currentPage) {
         StudioPage.HOME -> "STENCIL STUDIO"
@@ -87,6 +74,7 @@ fun StencilStudioApp() {
     ) {
         Scaffold(
             containerColor = StudioBackground,
+
             topBar = {
                 TopAppBar(
                     title = {
@@ -97,6 +85,7 @@ fun StencilStudioApp() {
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.5.sp
                             )
+
                             Text(
                                 text = "GADLY WORKS",
                                 fontSize = 9.sp,
@@ -105,18 +94,17 @@ fun StencilStudioApp() {
                             )
                         }
                     },
+
                     navigationIcon = {
-                        if (currentPage !in listOf(
-                                StudioPage.HOME,
-                                StudioPage.STUDIO,
-                                StudioPage.PRINT,
-                                StudioPage.PROJECTS,
-                                StudioPage.MORE
-                            )
-                        ) {
+                        if (currentPage != StudioPage.HOME) {
                             IconButton(
                                 onClick = {
-                                    currentPage = StudioPage.MORE
+                                    currentPage =
+                                        if (currentPage == StudioPage.STUDIO) {
+                                            StudioPage.HOME
+                                        } else {
+                                            StudioPage.MORE
+                                        }
                                 }
                             ) {
                                 Icon(
@@ -126,6 +114,7 @@ fun StencilStudioApp() {
                             }
                         }
                     },
+
                     actions = {
                         IconButton(
                             onClick = {
@@ -139,43 +128,14 @@ fun StencilStudioApp() {
                             )
                         }
                     },
+
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = StudioBackground,
                         titleContentColor = Color.White
                     )
                 )
-            },
-            bottomBar = {
-                NavigationBar(
-                    containerColor = StudioSurface,
-                    contentColor = Color.White
-                ) {
-                    bottomItems.forEach { item ->
-                        NavigationBarItem(
-                            selected = currentPage == item.page,
-                            onClick = {
-                                currentPage = item.page
-                            },
-                            icon = {
-                                Icon(
-                                    item.icon,
-                                    contentDescription = item.label
-                                )
-                            },
-                            label = {
-                                Text(item.label, fontSize = 10.sp)
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = StudioAccent,
-                                selectedTextColor = StudioAccent,
-                                indicatorColor = Color(0xFF393044),
-                                unselectedIconColor = StudioTextMuted,
-                                unselectedTextColor = StudioTextMuted
-                            )
-                        )
-                    }
-                }
             }
+
         ) { paddingValues ->
 
             Box(
@@ -184,10 +144,13 @@ fun StencilStudioApp() {
                     .background(StudioBackground)
                     .padding(paddingValues)
             ) {
+
                 when (currentPage) {
 
                     StudioPage.HOME -> HomeScreen(
-                        onNavigate = { currentPage = it }
+                        onNavigate = {
+                            currentPage = it
+                        }
                     )
 
                     StudioPage.STUDIO -> ImageEditorScreen()
@@ -218,7 +181,9 @@ fun StencilStudioApp() {
                     )
 
                     StudioPage.MORE -> MoreScreen(
-                        onNavigate = { currentPage = it }
+                        onNavigate = {
+                            currentPage = it
+                        }
                     )
 
                     StudioPage.BLUETOOTH -> BluetoothScreen()
@@ -271,6 +236,7 @@ private fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+
         item {
             Column(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -280,6 +246,7 @@ private fun HomeScreen(
                     fontSize = 25.sp,
                     fontWeight = FontWeight.Bold
                 )
+
                 Text(
                     "Turn tattoo artwork into print-ready stencils.",
                     color = StudioTextMuted,
@@ -302,6 +269,7 @@ private fun HomeScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(15.dp)
                 ) {
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -327,6 +295,7 @@ private fun HomeScreen(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
+
                             Text(
                                 "Start a new tattoo project",
                                 color = StudioTextMuted,
@@ -350,7 +319,9 @@ private fun HomeScreen(
                             Icons.Default.Add,
                             contentDescription = null
                         )
+
                         Spacer(Modifier.width(8.dp))
+
                         Text(
                             "Open Studio",
                             fontWeight = FontWeight.Bold
@@ -427,6 +398,7 @@ private fun HomeScreen(
                             "KEXIAONUO TY01B",
                             fontWeight = FontWeight.Bold
                         )
+
                         Text(
                             "Not connected",
                             color = StudioTextMuted,
@@ -466,11 +438,14 @@ private fun HomeScreen(
                         tint = StudioTextMuted,
                         modifier = Modifier.size(35.dp)
                     )
+
                     Spacer(Modifier.height(10.dp))
+
                     Text(
                         "No projects yet",
                         fontWeight = FontWeight.SemiBold
                     )
+
                     Text(
                         "Create your first stencil to get started.",
                         color = StudioTextMuted,
@@ -491,6 +466,7 @@ private fun HomeScreen(
                     fontSize = 10.sp,
                     letterSpacing = 1.5.sp
                 )
+
                 Text(
                     "VERSION 1.0.0",
                     color = StudioTextMuted,
@@ -537,7 +513,9 @@ private fun QuickAccessCard(
                 tint = StudioAccent,
                 modifier = Modifier.size(25.dp)
             )
+
             Spacer(Modifier.height(8.dp))
+
             Text(
                 title,
                 fontSize = 11.sp,
@@ -556,17 +534,20 @@ private fun MoreScreen(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+
         item {
             Text(
                 "Workspace tools",
                 fontSize = 23.sp,
                 fontWeight = FontWeight.Bold
             )
+
             Text(
                 "Manage your printer and application.",
                 color = StudioTextMuted,
                 fontSize = 13.sp
             )
+
             Spacer(Modifier.height(8.dp))
         }
 
@@ -620,6 +601,7 @@ private fun BluetoothScreen() {
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+
         Surface(
             color = StudioSurface,
             shape = RoundedCornerShape(18.dp),
@@ -635,18 +617,23 @@ private fun BluetoothScreen() {
                     tint = StudioAccent,
                     modifier = Modifier.size(48.dp)
                 )
+
                 Spacer(Modifier.height(14.dp))
+
                 Text(
                     "KEXIAONUO TY01B",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
+
                 Text(
                     "Connection not established",
                     color = StudioTextMuted,
                     fontSize = 12.sp
                 )
+
                 Spacer(Modifier.height(12.dp))
+
                 Text(
                     "Bluetooth connection will be implemented in the printer integration stage.",
                     color = StudioTextMuted,
@@ -707,6 +694,7 @@ private fun MenuFeatureCard(
                     title,
                     fontWeight = FontWeight.SemiBold
                 )
+
                 Text(
                     description,
                     color = StudioTextMuted,
@@ -735,6 +723,7 @@ private fun WorkspaceScreen(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+
         item {
             Surface(
                 color = Color(0xFF292333),
@@ -750,13 +739,17 @@ private fun WorkspaceScreen(
                         tint = StudioAccent,
                         modifier = Modifier.size(38.dp)
                     )
+
                     Spacer(Modifier.height(14.dp))
+
                     Text(
                         title,
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold
                     )
+
                     Spacer(Modifier.height(5.dp))
+
                     Text(
                         subtitle,
                         color = StudioTextMuted,
@@ -786,7 +779,9 @@ private fun WorkspaceScreen(
                         contentDescription = null,
                         tint = StudioAccent
                     )
+
                     Spacer(Modifier.width(12.dp))
+
                     Text(
                         feature,
                         fontSize = 13.sp
