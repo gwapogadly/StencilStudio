@@ -4,10 +4,12 @@ package com.gadlyworks.stencilstudio
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -23,7 +25,6 @@ import androidx.compose.ui.unit.sp
 
 private val StudioBackground = Color(0xFF101114)
 private val StudioSurface = Color(0xFF1B1D22)
-private val StudioSurface2 = Color(0xFF252730)
 private val StudioAccent = Color(0xFFB68CFF)
 private val StudioTextMuted = Color(0xFF999BA5)
 private val StudioBorder = Color(0xFF30323A)
@@ -86,27 +87,24 @@ fun StencilStudioApp() {
     ) {
         Scaffold(
             containerColor = StudioBackground,
-
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
                             Text(
-                                pageTitle,
+                                text = pageTitle,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.5.sp
                             )
-
                             Text(
-                                "GADLY WORKS",
+                                text = "GADLY WORKS",
                                 fontSize = 9.sp,
                                 color = StudioTextMuted,
                                 letterSpacing = 2.sp
                             )
                         }
                     },
-
                     navigationIcon = {
                         if (currentPage !in listOf(
                                 StudioPage.HOME,
@@ -128,7 +126,6 @@ fun StencilStudioApp() {
                             }
                         }
                     },
-
                     actions = {
                         IconButton(
                             onClick = {
@@ -142,14 +139,12 @@ fun StencilStudioApp() {
                             )
                         }
                     },
-
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = StudioBackground,
                         titleContentColor = Color.White
                     )
                 )
             },
-
             bottomBar = {
                 NavigationBar(
                     containerColor = StudioSurface,
@@ -158,25 +153,18 @@ fun StencilStudioApp() {
                     bottomItems.forEach { item ->
                         NavigationBarItem(
                             selected = currentPage == item.page,
-
                             onClick = {
                                 currentPage = item.page
                             },
-
                             icon = {
                                 Icon(
                                     item.icon,
                                     contentDescription = item.label
                                 )
                             },
-
                             label = {
-                                Text(
-                                    item.label,
-                                    fontSize = 10.sp
-                                )
+                                Text(item.label, fontSize = 10.sp)
                             },
-
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = StudioAccent,
                                 selectedTextColor = StudioAccent,
@@ -188,167 +176,21 @@ fun StencilStudioApp() {
                     }
                 }
             }
-        ) { padding ->
+        ) { paddingValues ->
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(StudioBackground)
-                    .padding(padding)
-            ) {
-
-                when (currentPage) {
-
-                    StudioPage.HOME -> HomeScreen(
-                        onNavigate = {
-                            currentPage = it
-                        }
-                    )
-
-                    StudioPage.STUDIO -> ImageEditorScreen()
-
-                    StudioPage.PRINT -> WorkspaceScreen(
-                        title = "Print Workspace",
-                        subtitle = "Prepare your stencil before printing.",
-                        icon = Icons.Default.Print,
-                        features = listOf(
-                            "Print preview",
-                            "Paper size and orientation",
-                            "Darkness and density controls",
-                            "Print queue",
-                            "Large tattoo page tiling"
-                        )
-                    )
-
-                    StudioPage.PROJECTS -> WorkspaceScreen(
-                        title = "Your Projects",
-                        subtitle = "Your saved stencil projects will appear here.",
-                        icon = Icons.Default.FolderOpen,
-                        features = listOf(
-                            "Saved designs",
-                            "Recent projects",
-                            "Project search",
-                            "Print history"
-                        )
-                    )
-
-                    StudioPage.MORE -> MoreScreen(
-                        onNavigate = {
-                            currentPage = it
-                        }
-                    )
-
-                    StudioPage.BLUETOOTH -> BluetoothScreen()
-
-                    StudioPage.SETTINGS -> WorkspaceScreen(
-                        title = "Application Settings",
-                        subtitle = "Manage your application preferences.",
-                        icon = Icons.Default.Settings,
-                        features = listOf(
-                            "General preferences",
-                            "Editor preferences",
-                            "Printer preferences",
-                            "AI model management",
-                            "About Stencil Studio"
-                        )
-                    )
-
-                    StudioPage.TOOLS -> WorkspaceScreen(
-                        title = "Stencil Tools",
-                        subtitle = "Additional tools for tattoo preparation.",
-                        icon = Icons.Default.Build,
-                        features = listOf(
-                            "Background remover",
-                            "Image upscaler",
-                            "Tattoo size calculator",
-                            "DPI calculator",
-                            "Stencil preview",
-                            "Batch processing"
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(StudioBackground)
-                    .padding(padding)
+                    .padding(paddingValues)
             ) {
                 when (currentPage) {
 
-                    
                     StudioPage.HOME -> HomeScreen(
-                    onNavigate = { currentPage = it }
-    )
-
-                    StudioPage.STUDIO -> ImageEditorScreen()
-
-    StudioPage.PRINT -> WorkspaceScreen(
-        title = "Print Workspace",
-        subtitle = "Prepare your stencil before printing.",
-        icon = Icons.Default.Print,
-        features = listOf(
-            "Print preview",
-            "Paper size and orientation",
-            "Darkness and density controls",
-            "Print queue",
-            "Large tattoo page tiling"
-        )
-    )
-
-    StudioPage.PROJECTS -> WorkspaceScreen(
-        title = "Your Projects",
-        subtitle = "Your saved stencil projects will appear here.",
-        icon = Icons.Default.FolderOpen,
-        features = listOf(
-            "Saved designs",
-            "Recent projects",
-            "Project search",
-            "Print history"
-        )
-    )
-
-    StudioPage.MORE -> MoreScreen(
-        onNavigate = { currentPage = it }
-    )
-
-    StudioPage.BLUETOOTH -> BluetoothScreen()
-
-    StudioPage.SETTINGS -> WorkspaceScreen(
-        title = "Application Settings",
-        subtitle = "Manage your application preferences.",
-        icon = Icons.Default.Settings,
-        features = listOf(
-            "General preferences",
-            "Editor preferences",
-            "Printer preferences",
-            "AI model management",
-            "About Stencil Studio"
-        )
-    )
-
-    StudioPage.TOOLS -> WorkspaceScreen(
-        title = "Stencil Tools",
-        subtitle = "Additional tools for tattoo preparation.",
-        icon = Icons.Default.Build,
-        features = listOf(
-            "Background remover",
-            "Image upscaler",
-            "Tattoo size calculator",
-            "DPI calculator",
-            "Stencil preview",
-            "Batch processing"
-        )
-    )
-                }
+                        onNavigate = { currentPage = it }
                     )
 
                     StudioPage.STUDIO -> ImageEditorScreen()
-                    )
 
                     StudioPage.PRINT -> WorkspaceScreen(
                         title = "Print Workspace",
@@ -428,7 +270,9 @@ private fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Text(
                     "Your creative workspace.",
                     fontSize = 25.sp,
@@ -467,7 +311,8 @@ private fun HomeScreen(
                                 Icons.Default.Add,
                                 contentDescription = null,
                                 tint = StudioAccent,
-                                modifier = Modifier.padding(11.dp)
+                                modifier = Modifier
+                                    .padding(11.dp)
                                     .size(26.dp)
                             )
                         }
@@ -499,7 +344,10 @@ private fun HomeScreen(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Open Studio",
@@ -512,7 +360,6 @@ private fun HomeScreen(
 
         item {
             SectionHeading("QUICK ACCESS")
-
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -546,16 +393,12 @@ private fun HomeScreen(
 
         item {
             SectionHeading("PRINTER STATUS")
-
             Spacer(Modifier.height(10.dp))
 
             Surface(
                 color = StudioSurface,
                 shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    StudioBorder
-                ),
+                border = BorderStroke(1.dp, StudioBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
@@ -575,7 +418,9 @@ private fun HomeScreen(
 
                     Spacer(Modifier.width(14.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Text(
                             "KEXIAONUO TY01B",
                             fontWeight = FontWeight.Bold
@@ -599,16 +444,12 @@ private fun HomeScreen(
 
         item {
             SectionHeading("RECENT PROJECTS")
-
             Spacer(Modifier.height(10.dp))
 
             Surface(
                 color = StudioSurface,
                 shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    StudioBorder
-                ),
+                border = BorderStroke(1.dp, StudioBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -679,10 +520,7 @@ private fun QuickAccessCard(
     Surface(
         color = StudioSurface,
         shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            StudioBorder
-        ),
+        border = BorderStroke(1.dp, StudioBorder),
         modifier = modifier.clickable {
             onClick()
         }
@@ -830,13 +668,12 @@ private fun MenuFeatureCard(
     Surface(
         color = StudioSurface,
         shape = RoundedCornerShape(15.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            StudioBorder
-        ),
+        border = BorderStroke(1.dp, StudioBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable {
+                onClick()
+            }
     ) {
         Row(
             modifier = Modifier.padding(17.dp),
@@ -851,7 +688,9 @@ private fun MenuFeatureCard(
 
             Spacer(Modifier.width(15.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
                 Text(
                     title,
                     fontWeight = FontWeight.SemiBold
@@ -919,14 +758,11 @@ private fun WorkspaceScreen(
             SectionHeading("WORKSPACE MODULES")
         }
 
-        items(features.size) { index ->
+        items(features) { feature ->
             Surface(
                 color = StudioSurface,
                 shape = RoundedCornerShape(13.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    StudioBorder
-                ),
+                border = BorderStroke(1.dp, StudioBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -940,7 +776,7 @@ private fun WorkspaceScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        features[index],
+                        feature,
                         fontSize = 13.sp
                     )
                 }
