@@ -86,6 +86,7 @@ fun StencilStudioApp() {
     ) {
         Scaffold(
             containerColor = StudioBackground,
+
             topBar = {
                 TopAppBar(
                     title = {
@@ -96,6 +97,7 @@ fun StencilStudioApp() {
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.5.sp
                             )
+
                             Text(
                                 "GADLY WORKS",
                                 fontSize = 9.sp,
@@ -104,6 +106,7 @@ fun StencilStudioApp() {
                             )
                         }
                     },
+
                     navigationIcon = {
                         if (currentPage !in listOf(
                                 StudioPage.HOME,
@@ -113,9 +116,11 @@ fun StencilStudioApp() {
                                 StudioPage.MORE
                             )
                         ) {
-                            IconButton(onClick = {
-                                currentPage = StudioPage.MORE
-                            }) {
+                            IconButton(
+                                onClick = {
+                                    currentPage = StudioPage.MORE
+                                }
+                            ) {
                                 Icon(
                                     Icons.Default.ArrowBack,
                                     contentDescription = "Back"
@@ -123,10 +128,13 @@ fun StencilStudioApp() {
                             }
                         }
                     },
+
                     actions = {
-                        IconButton(onClick = {
-                            currentPage = StudioPage.SETTINGS
-                        }) {
+                        IconButton(
+                            onClick = {
+                                currentPage = StudioPage.SETTINGS
+                            }
+                        ) {
                             Icon(
                                 Icons.Default.Settings,
                                 contentDescription = "Settings",
@@ -134,12 +142,14 @@ fun StencilStudioApp() {
                             )
                         }
                     },
+
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = StudioBackground,
                         titleContentColor = Color.White
                     )
                 )
             },
+
             bottomBar = {
                 NavigationBar(
                     containerColor = StudioSurface,
@@ -148,21 +158,25 @@ fun StencilStudioApp() {
                     bottomItems.forEach { item ->
                         NavigationBarItem(
                             selected = currentPage == item.page,
+
                             onClick = {
                                 currentPage = item.page
                             },
+
                             icon = {
                                 Icon(
                                     item.icon,
                                     contentDescription = item.label
                                 )
                             },
+
                             label = {
                                 Text(
                                     item.label,
                                     fontSize = 10.sp
                                 )
                             },
+
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = StudioAccent,
                                 selectedTextColor = StudioAccent,
@@ -175,6 +189,89 @@ fun StencilStudioApp() {
                 }
             }
         ) { padding ->
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(StudioBackground)
+                    .padding(padding)
+            ) {
+
+                when (currentPage) {
+
+                    StudioPage.HOME -> HomeScreen(
+                        onNavigate = {
+                            currentPage = it
+                        }
+                    )
+
+                    StudioPage.STUDIO -> ImageEditorScreen()
+
+                    StudioPage.PRINT -> WorkspaceScreen(
+                        title = "Print Workspace",
+                        subtitle = "Prepare your stencil before printing.",
+                        icon = Icons.Default.Print,
+                        features = listOf(
+                            "Print preview",
+                            "Paper size and orientation",
+                            "Darkness and density controls",
+                            "Print queue",
+                            "Large tattoo page tiling"
+                        )
+                    )
+
+                    StudioPage.PROJECTS -> WorkspaceScreen(
+                        title = "Your Projects",
+                        subtitle = "Your saved stencil projects will appear here.",
+                        icon = Icons.Default.FolderOpen,
+                        features = listOf(
+                            "Saved designs",
+                            "Recent projects",
+                            "Project search",
+                            "Print history"
+                        )
+                    )
+
+                    StudioPage.MORE -> MoreScreen(
+                        onNavigate = {
+                            currentPage = it
+                        }
+                    )
+
+                    StudioPage.BLUETOOTH -> BluetoothScreen()
+
+                    StudioPage.SETTINGS -> WorkspaceScreen(
+                        title = "Application Settings",
+                        subtitle = "Manage your application preferences.",
+                        icon = Icons.Default.Settings,
+                        features = listOf(
+                            "General preferences",
+                            "Editor preferences",
+                            "Printer preferences",
+                            "AI model management",
+                            "About Stencil Studio"
+                        )
+                    )
+
+                    StudioPage.TOOLS -> WorkspaceScreen(
+                        title = "Stencil Tools",
+                        subtitle = "Additional tools for tattoo preparation.",
+                        icon = Icons.Default.Build,
+                        features = listOf(
+                            "Background remover",
+                            "Image upscaler",
+                            "Tattoo size calculator",
+                            "DPI calculator",
+                            "Stencil preview",
+                            "Batch processing"
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+        ) { padding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -183,11 +280,12 @@ fun StencilStudioApp() {
             ) {
                 when (currentPage) {
 
-    StudioPage.HOME -> HomeScreen(
-        onNavigate = { currentPage = it }
+                    
+                    StudioPage.HOME -> HomeScreen(
+                    onNavigate = { currentPage = it }
     )
 
-    StudioPage.STUDIO -> ImageEditorScreen()
+                    StudioPage.STUDIO -> ImageEditorScreen()
 
     StudioPage.PRINT -> WorkspaceScreen(
         title = "Print Workspace",
