@@ -1,4 +1,3 @@
-
 package com.gadlyworks.stencilstudio
 
 import android.os.Bundle
@@ -41,6 +40,7 @@ class MainActivity : ComponentActivity() {
 private enum class StudioPage {
     HOME, STUDIO, PRINT, PROJECTS, MORE,
     BLUETOOTH, SETTINGS, TOOLS, AI_MODELS
+}
 
 private data class NavigationItem(
     val page: StudioPage,
@@ -70,9 +70,9 @@ fun StencilStudioApp() {
         StudioPage.PROJECTS -> "MY PROJECTS"
         StudioPage.MORE -> "MORE"
         StudioPage.BLUETOOTH -> "PRINTER CONNECTION"
-        StudioPage.AI_MODELS -> "OFFLINE AI MODELS"
         StudioPage.SETTINGS -> "SETTINGS"
         StudioPage.TOOLS -> "TOOLS"
+        StudioPage.AI_MODELS -> "OFFLINE AI MODELS"
     }
 
     MaterialTheme(
@@ -189,7 +189,7 @@ fun StencilStudioApp() {
                     StudioPage.HOME -> HomeScreen(
                         onNavigate = { currentPage = it }
                     )
-                    StudioPage.AI_MODELS -> AIModelScreen()
+
                     StudioPage.STUDIO -> ImageEditorScreen()
 
                     StudioPage.PRINT -> WorkspaceScreen(
@@ -219,16 +219,7 @@ fun StencilStudioApp() {
 
                     StudioPage.MORE -> MoreScreen(
                         onNavigate = { currentPage = it }
-                    ) 
-                    item {
-    MenuFeatureCard(
-        "Offline AI Models",
-        "Import and manage on-device AI models",
-        Icons.Default.AutoAwesome
-    ) {
-        onNavigate(StudioPage.AI_MODELS)
-    }
-                    }
+                    )
 
                     StudioPage.BLUETOOTH -> BluetoothScreen()
 
@@ -258,6 +249,8 @@ fun StencilStudioApp() {
                             "Batch processing"
                         )
                     )
+
+                    StudioPage.AI_MODELS -> AIModelScreen()
                 }
             }
         }
@@ -584,6 +577,16 @@ private fun MoreScreen(
                 Icons.Default.Bluetooth
             ) {
                 onNavigate(StudioPage.BLUETOOTH)
+            }
+        }
+
+        item {
+            MenuFeatureCard(
+                "Offline AI Models",
+                "Import and manage on-device AI models",
+                Icons.Default.AutoAwesome
+            ) {
+                onNavigate(StudioPage.AI_MODELS)
             }
         }
 
