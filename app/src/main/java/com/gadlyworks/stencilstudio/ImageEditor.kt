@@ -71,6 +71,10 @@ fun ImageEditorScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val modelManager = remember(context) {
+        AIModelManager(context)
+    }
+
     var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var settings by remember { mutableStateOf(EditorSettings()) }
     var previewZoom by remember { mutableFloatStateOf(1f) }
@@ -78,6 +82,7 @@ fun ImageEditorScreen() {
 
     var autoStencilBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isProcessingStencil by remember { mutableStateOf(false) }
+    var isProcessingAiStencil by remember { mutableStateOf(false) }
 
     val undoHistory = remember { mutableStateListOf<EditorSettings>() }
     val redoHistory = remember { mutableStateListOf<EditorSettings>() }
@@ -645,12 +650,16 @@ fun ImageEditorScreen() {
                 color = ComposeColor(0xFF999BA5)
             )
 
-            // AUTOMATIC FINE-LINE STENCIL BUTTON
+            // EXISTING FINE-LINE PROCESSOR
             Button(
                 onClick = {
                     val input = basePreviewBitmap
 
-                    if (input != null && !isProcessingStencil) {
+                    if (
+                        input != null &&
+                        !isProcessingStencil &&
+                        !isProcessingAiStencil
+                    ) {
                         isProcessingStencil = true
 
                         scope.launch {
@@ -680,7 +689,9 @@ fun ImageEditorScreen() {
                         }
                     }
                 },
-                enabled = !isProcessingStencil && basePreviewBitmap != null,
+                enabled = !isProcessingStencil &&
+                    !isProcessingAiStencil &&
+                    basePreviewBitmap != null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ComposeColor(0xFFB68CFF),
@@ -692,7 +703,6 @@ fun ImageEditorScreen() {
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp
                     )
-
                     Spacer(Modifier.width(8.dp))
                     Text("Processing...")
                 } else {
@@ -700,16 +710,130 @@ fun ImageEditorScreen() {
                         Icons.Default.AutoFixHigh,
                         contentDescription = null
                     )
-
                     Spacer(Modifier.width(8.dp))
                     Text("AUTO FINE-LINE STENCIL")
                 }
             }
 
             Text(
-                "Automatically extracts and thins image details into stencil lines.",
+                "Extracts image details and thins them into individual stencil lines.",
                 color = ComposeColor(0xFF999BA5),
                 fontSize = 11.sp
+            )
+
+            // NEW MOBILE SAM + FINE-LINE PROCESSOR
+            Button(
+                onClick = {
+                    val input = basePreviewBitmap
+
+                    if (
+                        input == null ||
+                        isProcessingStencil ||
+                        isProcessingAiStencil
+                    ) {
+                        return@Button
+                    }
+
+                    if (!modelManager.isModelPairInstalled()) {
+                        Toast.makeText(
+                            context,
+                            "Install both MobileSAM encoder and decoder models first.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@Button
+                    }
+
+                    isProcessingAiStencil = true
+
+                    scope.launch {
+                        var segmentedBitmap: Bitmap? = null
+
+                        try {
+                            val result = withContext(Dispatchers.Default) {
+                                val encoderFile = modelManager.getModelFile(
+                                    AIModelManager.ModelPart.ENCODER
+                                )
+
+                                val decoderFile = modelManager.getModelFile(
+                                    AIModelManager.ModelPart.DECODER
+                                )
+
+                                val segmented = AIStencilEngine.segmentAutomatically(
+                                    encoderFile,
+                                    decoderFile,
+                                    input
+                                )
+
+                                segmentedBitmap = segmented
+
+                                AutoStencilProcessor.process(segmented)
+                            }
+
+                            autoStencilBitmap = result
+
+                            Toast.makeText(
+                                context,
+                                "AI subject separation and fine-line stencil completed!",
+                                Toast.LENGTH_LONG
+                            ).show()
+
+                        } catch (error: Exception) {
+                            Toast.makeText(
+                                context,
+                                "AI stencil failed: ${error.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+
+                        } finally {
+                            segmentedBitmap?.let {
+                                if (it !== input && !it.isRecycled) {
+                                    it.recycle()
+                                }
+                            }
+
+                            isProcessingAiStencil = false
+                        }
+                    }
+                },
+                enabled = !isProcessingAiStencil &&
+                    !isProcessingStencil &&
+                    basePreviewBitmap != null,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ComposeColor(0xFF8060D8),
+                    contentColor = ComposeColor.White
+                )
+            ) {
+                if (isProcessingAiStencil) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = ComposeColor.White
+                    )
+
+                    Spacer(Modifier.width(8.dp))
+                    Text("AI PROCESSING...")
+                } else {
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = null
+                    )
+
+                    Spacer(Modifier.width(8.dp))
+                    Text("AUTO AI SUBJECT + FINE-LINE")
+                }
+            }
+
+            Text(
+                "Uses MobileSAM to separate the tattoo from its background, then extracts and thins the remaining details. Both AI models must be installed.",
+                color = ComposeColor(0xFF999BA5),
+                fontSize = 11.sp
+            )
+
+            Text(
+                "Note: Automatic subject selection currently uses image-based prompt estimation. Results may vary depending on the image.",
+                color = ComposeColor(0xFF999BA5),
+                fontSize = 10.sp
             )
 
             Row(
