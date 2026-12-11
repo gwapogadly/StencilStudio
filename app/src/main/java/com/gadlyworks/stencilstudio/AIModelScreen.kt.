@@ -1,134 +1,344 @@
+
 package com.gadlyworks.stencilstudio
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PointF
 import org.tensorflow.lite.Interpreter
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.max
+import kotlin.math.roundToInt
 
-/**
- * Opens LiteRT/TensorFlow Lite model files and reports their tensor metadata.
- *
- * This class only inspects models. It does not run MobileSAM inference.
- */
 object AIStencilEngine {
 
-    data class TensorDetails(
-        val index: Int,
-        val name: String,
-        val shape: List<Int>,
-        val dataType: String
-    ) {
-        fun displayLine(): String {
-            return "#$index  $name  ${shape.joinToString(prefix = "[", postfix = "]")}  $dataType"
+    private const val IMAGE_SIZE = 1024
+    private const val EMBEDDING_SIZE = 64
+    private const val EMBEDDING_CHANNELS = 256
+    private const val MASK_SIZE = 256
+
+    // Standard SAM RGB pixel mean, normalized to [0, 1].
+    private val pixelMean = floatArrayOf(
+        0.485f,
+        0.456f,
+        0.406f
+    )
+
+    data class PromptPoint(
+        val x: Float,
+        val y: Float,
+        val label: Float = 1f
+    )
+
+    data class SegmentationResult(
+        val bitmap: Bitmap,
+        val confidence: Float
+    )
+
+    private fun floatBuffer(floatCount: Int): ByteBuffer {
+        return ByteBuffer.allocateDirect(floatCount * 4)
+            .order(ByteOrder.nativeOrder())
+    }
+
+    /**
+     * Runs the MobileSAM encoder and decoder.
+     *
+     * Coordinates are supplied in original bitmap pixels.
+     * Label 1 = foreground.
+     * Label 0 = background.
+     * Unused point slots are padded with -1.
+     */
+    fun segment(
+        encoderFile: File,
+        decoderFile: File,
+        source: Bitmap,
+        points: List<PromptPoint>
+    ): SegmentationResult {
+
+        require(source.width > 0 && source.height > 0) {
+            "Invalid source image."
         }
-    }
 
-    data class ModelInspection(
-        val fileName: String,
-        val fileSizeBytes: Long,
-        val inputTensors: List<TensorDetails>,
-        val outputTensors: List<TensorDetails>,
-        val success: Boolean,
-        val message: String
-    ) {
-        val fileSizeMegabytes: String
-            get() = String.format("%.2f MB", fileSizeBytes / (1024.0 * 1024.0))
-    }
+        require(points.isNotEmpty() && points.size <= 2) {
+            "Provide one or two selection points."
+        }
 
-    data class MobileSamInspection(
-        val encoder: ModelInspection,
-        val decoder: ModelInspection
-    ) {
-        val bothModelsLoaded: Boolean
-            get() = encoder.success && decoder.success
+        require(points.all {
+            it.x >= 0f && it.x < source.width &&
+                it.y >= 0f && it.y < source.height &&
+                (it.label == 0f || it.label == 1f)
+        }) {
+            "Invalid selection coordinates or labels."
+        }
 
-        val summary: String
-            get() = if (bothModelsLoaded) {
-                "Both model files opened successfully. Check their tensor details before implementing inference."
-            } else {
-                "One or both model files could not be opened. Review the inspection messages."
+        require(encoderFile.isFile && decoderFile.isFile) {
+            "MobileSAM model files are missing."
+        }
+
+        val options = Interpreter.Options().apply {
+            setNumThreads(4)
+        }
+
+        var encoder: Interpreter? = null
+        var decoder: Interpreter? = null
+
+        try {
+            encoder = Interpreter(encoderFile, options)
+            decoder = Interpreter(decoderFile, options)
+
+            encoder.allocateTensors()
+            decoder.allocateTensors()
+
+            validateModels(encoder, decoder)
+
+            val originalWidth = source.width
+            val originalHeight = source.height
+
+            // Resize while preserving aspect ratio.
+            val scale = IMAGE_SIZE.toFloat() /
+                max(originalWidth, originalHeight)
+
+            val resizedWidth =
+                (originalWidth * scale).roundToInt().coerceIn(1, IMAGE_SIZE)
+
+            val resizedHeight =
+                (originalHeight * scale).roundToInt().coerceIn(1, IMAGE_SIZE)
+
+            val resized = Bitmap.createScaledBitmap(
+                source,
+                resizedWidth,
+                resizedHeight,
+                true
+            )
+
+            // Encoder input: [1, 1024, 1024, 3].
+            // NHWC, RGB, normalized to [0, 1].
+            // Padding uses the SAM pixel mean.
+            val imageInput = floatBuffer(
+                IMAGE_SIZE * IMAGE_SIZE * 3
+            )
+
+            for (y in 0 until IMAGE_SIZE) {
+                for (x in 0 until IMAGE_SIZE) {
+
+                    if (x < resizedWidth && y < resizedHeight) {
+                        val color = resized.getPixel(x, y)
+
+                        imageInput.putFloat(
+                            Color.red(color) / 255f
+                        )
+                        imageInput.putFloat(
+                            Color.green(color) / 255f
+                        )
+                        imageInput.putFloat(
+                            Color.blue(color) / 255f
+                        )
+                    } else {
+                        imageInput.putFloat(pixelMean[0])
+                        imageInput.putFloat(pixelMean[1])
+                        imageInput.putFloat(pixelMean[2])
+                    }
+                }
             }
-    }
 
-    fun inspectModel(file: File): ModelInspection {
-        if (!file.exists() || !file.isFile) {
-            return failedInspection(file, "Model file does not exist.")
-        }
+            imageInput.rewind()
 
-        if (file.length() <= 8L) {
-            return failedInspection(file, "Model file is empty or too small to be a valid LiteRT model.")
-        }
+            // Encoder output: [1, 64, 64, 256].
+            val embeddingBuffer = floatBuffer(
+                EMBEDDING_SIZE *
+                    EMBEDDING_SIZE *
+                    EMBEDDING_CHANNELS
+            )
 
-        var interpreter: Interpreter? = null
+            encoder.run(imageInput, embeddingBuffer)
+            embeddingBuffer.rewind()
 
-        return try {
-            interpreter = Interpreter(file)
-            interpreter.allocateTensors()
+            // Decoder coordinates: [1, 2, 2].
+            val coordinateBuffer = floatBuffer(4)
 
-            val inputs = mutableListOf<TensorDetails>()
-            for (index in 0 until interpreter.inputTensorCount) {
-                val tensor = interpreter.getInputTensor(index)
-                inputs.add(
-                    TensorDetails(
-                        index = index,
-                        name = tensor.name(),
-                        shape = tensor.shape().toList(),
-                        dataType = tensor.dataType().toString()
-                    )
+            for (index in 0 until 2) {
+                if (index < points.size) {
+                    val point = points[index]
+
+                    coordinateBuffer.putFloat(point.x * scale)
+                    coordinateBuffer.putFloat(point.y * scale)
+                } else {
+                    coordinateBuffer.putFloat(0f)
+                    coordinateBuffer.putFloat(0f)
+                }
+            }
+
+            coordinateBuffer.rewind()
+
+            // Decoder labels: [1, 2].
+            // Unused points receive -1.
+            val labelBuffer = floatBuffer(2)
+
+            for (index in 0 until 2) {
+                labelBuffer.putFloat(
+                    if (index < points.size) {
+                        points[index].label
+                    } else {
+                        -1f
+                    }
                 )
             }
 
-            val outputs = mutableListOf<TensorDetails>()
-            for (index in 0 until interpreter.outputTensorCount) {
-                val tensor = interpreter.getOutputTensor(index)
-                outputs.add(
-                    TensorDetails(
-                        index = index,
-                        name = tensor.name(),
-                        shape = tensor.shape().toList(),
-                        dataType = tensor.dataType().toString()
-                    )
-                )
+            labelBuffer.rewind()
+
+            // Decoder outputs:
+            // masks [1, 256, 256, 1]
+            // scores [1, 1]
+            val maskBuffer = floatBuffer(
+                MASK_SIZE * MASK_SIZE
+            )
+
+            val scoreBuffer = floatBuffer(1)
+
+            val decoderInputs = arrayOf<Any>(
+                embeddingBuffer,
+                coordinateBuffer,
+                labelBuffer
+            )
+
+            val decoderOutputs = hashMapOf<Int, Any>(
+                0 to maskBuffer,
+                1 to scoreBuffer
+            )
+
+            decoder.runForMultipleInputsOutputs(
+                decoderInputs,
+                decoderOutputs
+            )
+
+            maskBuffer.rewind()
+            scoreBuffer.rewind()
+
+            val logits = FloatArray(MASK_SIZE * MASK_SIZE)
+
+            for (index in logits.indices) {
+                logits[index] = maskBuffer.getFloat()
             }
 
-            ModelInspection(
-                fileName = file.name,
-                fileSizeBytes = file.length(),
-                inputTensors = inputs,
-                outputTensors = outputs,
-                success = true,
-                message = "Model opened successfully. This confirms it can be inspected, not that it is MobileSAM-compatible."
+            val confidence = scoreBuffer.getFloat()
+
+            // Convert mask logits into a transparent image.
+            val result = Bitmap.createBitmap(
+                originalWidth,
+                originalHeight,
+                Bitmap.Config.ARGB_8888
             )
-        } catch (error: Exception) {
-            failedInspection(
-                file,
-                error.message ?: error.javaClass.simpleName
+
+            for (y in 0 until originalHeight) {
+                for (x in 0 until originalWidth) {
+
+                    val resizedX = x * resizedWidth.toFloat() /
+                        originalWidth
+
+                    val resizedY = y * resizedHeight.toFloat() /
+                        originalHeight
+
+                    val maskX = (
+                        resizedX * MASK_SIZE / IMAGE_SIZE
+                    ).toInt().coerceIn(0, MASK_SIZE - 1)
+
+                    val maskY = (
+                        resizedY * MASK_SIZE / IMAGE_SIZE
+                    ).toInt().coerceIn(0, MASK_SIZE - 1)
+
+                    val logit = logits[
+                        maskY * MASK_SIZE + maskX
+                    ]
+
+                    val originalColor = source.getPixel(x, y)
+
+                    val outputColor = if (logit > 0f) {
+                        Color.argb(
+                            255,
+                            Color.red(originalColor),
+                            Color.green(originalColor),
+                            Color.blue(originalColor)
+                        )
+                    } else {
+                        Color.TRANSPARENT
+                    }
+
+                    result.setPixel(x, y, outputColor)
+                }
+            }
+
+            if (resized !== source) {
+                resized.recycle()
+            }
+
+            return SegmentationResult(
+                bitmap = result,
+                confidence = confidence
             )
+
         } finally {
             try {
-                interpreter?.close()
+                encoder?.close()
             } catch (_: Exception) {
-                // Ignore close errors after inspection.
+            }
+
+            try {
+                decoder?.close()
+            } catch (_: Exception) {
             }
         }
     }
 
-    fun inspectMobileSamPair(modelManager: AIModelManager): MobileSamInspection {
-        val encoderFile = modelManager.getModelFile(AIModelManager.ModelPart.ENCODER)
-        val decoderFile = modelManager.getModelFile(AIModelManager.ModelPart.DECODER)
+    private fun validateModels(
+        encoder: Interpreter,
+        decoder: Interpreter
+    ) {
+        require(encoder.inputTensorCount == 1) {
+            "Unexpected encoder input count."
+        }
 
-        return MobileSamInspection(
-            encoder = inspectModel(encoderFile),
-            decoder = inspectModel(decoderFile)
-        )
-    }
+        require(encoder.outputTensorCount >= 1) {
+            "Encoder has no output tensor."
+        }
 
-    private fun failedInspection(file: File, reason: String): ModelInspection {
-        return ModelInspection(
-            fileName = file.name,
-            fileSizeBytes = if (file.exists()) file.length() else 0L,
-            inputTensors = emptyList(),
-            outputTensors = emptyList(),
-            success = false,
-            message = reason
-        )
+        require(decoder.inputTensorCount == 3) {
+            "Decoder must have three inputs."
+        }
+
+        require(decoder.outputTensorCount >= 2) {
+            "Decoder must have mask and score outputs."
+        }
+
+        val imageShape = encoder.getInputTensor(0).shape()
+        val embeddingShape = encoder.getOutputTensor(0).shape()
+        val decoderEmbeddingShape =
+            decoder.getInputTensor(0).shape()
+
+        val coordinateShape =
+            decoder.getInputTensor(1).shape()
+
+        val labelShape =
+            decoder.getInputTensor(2).shape()
+
+        require(imageShape.contentEquals(intArrayOf(1, 1024, 1024, 3))) {
+            "Unexpected encoder image input shape."
+        }
+
+        require(embeddingShape.contentEquals(intArrayOf(1, 64, 64, 256))) {
+            "Unexpected encoder embedding output shape."
+        }
+
+        require(decoderEmbeddingShape.contentEquals(intArrayOf(1, 64, 64, 256))) {
+            "Encoder and decoder embedding shapes do not match."
+        }
+
+        require(coordinateShape.contentEquals(intArrayOf(1, 2, 2))) {
+            "Unexpected decoder coordinate input shape."
+        }
+
+        require(labelShape.contentEquals(intArrayOf(1, 2))) {
+            "Unexpected decoder label input shape."
+        }
     }
 }
