@@ -36,7 +36,20 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private enum class StencilMode(val title: String) {
+    ORIGINAL("Original"),
+    CLEAN_LINE("Clean Line"),
+    BLACKWORK("Blackwork"),
+    DOTWORK("Dotwork"),
+    HATCHING("Hatching"),
+    MINIMAL("Minimal"),
+    REALISTIC("Realistic")
+}
+
 private data class EditorSettings(
+    val stencilMode: StencilMode = StencilMode.ORIGINAL,
+    val effectStrength: Float = 0.55f,
+    val effectDensity: Float = 0.55f,
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val threshold: Float = 128f,
@@ -315,6 +328,34 @@ fun ImageEditorScreen() {
             }, { sliderEditing = false })
 
             HorizontalDivider(color = ComposeColor(0xFF30323A))
+            Text("STENCIL EFFECTS", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
+            Text("Choose a processing style. The selected effect is applied to the preview and PNG export.", color = ComposeColor(0xFF999BA5), fontSize = 11.sp)
+
+            val modeRows = listOf(
+                listOf(StencilMode.ORIGINAL, StencilMode.CLEAN_LINE, StencilMode.BLACKWORK),
+                listOf(StencilMode.DOTWORK, StencilMode.HATCHING, StencilMode.MINIMAL),
+                listOf(StencilMode.REALISTIC)
+            )
+            modeRows.forEach { rowModes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    rowModes.forEach { mode ->
+                        FilterChip(
+                            selected = settings.stencilMode == mode,
+                            onClick = { updateSettings(settings.copy(stencilMode = mode)) },
+                            label = { Text(mode.title, fontSize = 10.sp) }
+                        )
+                    }
+                }
+            }
+
+            EditorSlider("Effect strength", settings.effectStrength, 0.1f..1f, "${(settings.effectStrength * 100).roundToInt()}%", {
+                updateFromSlider(settings.copy(effectStrength = it))
+            }, { sliderEditing = false })
+            EditorSlider("Effect density", settings.effectDensity, 0.1f..1f, "${(settings.effectDensity * 100).roundToInt()}%", {
+                updateFromSlider(settings.copy(effectDensity = it))
+            }, { sliderEditing = false })
+
+            HorizontalDivider(color = ComposeColor(0xFF30323A))
             Text("STENCIL PROCESSING", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComposeColor(0xFF999BA5))
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -420,34 +461,63 @@ private fun processStencilImage(source: Bitmap, settings: EditorSettings): Bitma
     val height = transformed.height
     val pixels = IntArray(width * height)
     transformed.getPixels(pixels, 0, width, 0, 0, width, height)
+    val gray = IntArray(pixels.size)
 
     for (i in pixels.indices) {
         val pixel = pixels[i]
-        val alpha = Color.alpha(pixel)
-        var red = Color.red(pixel).toFloat()
-        var green = Color.green(pixel).toFloat()
-        var blue = Color.blue(pixel).toFloat()
+        var r = Color.red(pixel).toFloat()
+        var g = Color.green(pixel).toFloat()
+        var b = Color.blue(pixel).toFloat()
+        r = ((r - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+        g = ((g - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+        b = ((b - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+        gray[i] = (0.299f * r + 0.587f * g + 0.114f * b).roundToInt().coerceIn(0, 255)
+    }
 
-        red = ((red - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
-        green = ((green - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
-        blue = ((blue - 128f) * settings.contrast + 128f + settings.brightness).coerceIn(0f, 255f)
+    val output = IntArray(pixels.size)
+    val strength = settings.effectStrength
+    val density = settings.effectDensity
+    val threshold = settings.threshold.roundToInt().coerceIn(0, 255)
+    val dotSpacing = (9f - density * 7f).roundToInt().coerceAtLeast(2)
 
-        if (settings.grayscale || settings.thresholdEnabled) {
-            val gray = 0.299f * red + 0.587f * green + 0.114f * blue
-            red = gray
-            green = gray
-            blue = gray
+    fun lum(x: Int, y: Int): Int = gray[y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)]
+    fun edge(x: Int, y: Int): Int {
+        val gx = -lum(x - 1, y - 1) - 2 * lum(x - 1, y) - lum(x - 1, y + 1) +
+            lum(x + 1, y - 1) + 2 * lum(x + 1, y) + lum(x + 1, y + 1)
+        val gy = -lum(x - 1, y - 1) - 2 * lum(x, y - 1) - lum(x + 1, y - 1) +
+            lum(x - 1, y + 1) + 2 * lum(x, y + 1) + lum(x + 1, y + 1)
+        return (kotlin.math.abs(gx) + kotlin.math.abs(gy)).coerceIn(0, 1020)
+    }
+
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val index = y * width + x
+            val value = gray[index]
+            val edgeValue = edge(x, y)
+            val black = when (settings.stencilMode) {
+                StencilMode.ORIGINAL -> if (settings.thresholdEnabled) value < threshold else value
+                StencilMode.CLEAN_LINE -> if (edgeValue > (180 + (1f - strength) * 650f)) 0 else 255
+                StencilMode.BLACKWORK -> if (value < (threshold + (1f - strength) * 70f).coerceIn(20f, 245f)) 0 else 255
+                StencilMode.DOTWORK -> {
+                    val phase = ((x % dotSpacing) * 13 + (y % dotSpacing) * 7) % (dotSpacing * dotSpacing)
+                    val dotArea = phase < (density * dotSpacing * dotSpacing * 0.72f)
+                    if (value < (255f - strength * 190f) && dotArea) 0 else 255
+                }
+                StencilMode.HATCHING -> {
+                    val dark = value < (255f - strength * 170f)
+                    val hatchPeriod = (10f - density * 7f).roundToInt().coerceAtLeast(2)
+                    val diagonal = ((x + y) % hatchPeriod == 0)
+                    val cross = value < 85 && ((x - y + width * 2) % (hatchPeriod * 2) == 0)
+                    if (dark && (diagonal || cross || edgeValue > 520)) 0 else 255
+                }
+                StencilMode.MINIMAL -> if (edgeValue > (300 + (1f - strength) * 600f)) 0 else 255
+                StencilMode.REALISTIC -> ((value * (1f - strength * 0.35f)).roundToInt()).coerceIn(0, 255)
+            }
+            output[index] = Color.argb(Color.alpha(pixels[index]), black, black, black)
         }
-        if (settings.thresholdEnabled) {
-            val value = if (red >= settings.threshold) 255f else 0f
-            red = value
-            green = value
-            blue = value
-        }
-        pixels[i] = Color.argb(alpha, red.roundToInt(), green.roundToInt(), blue.roundToInt())
     }
 
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-        setPixels(pixels, 0, width, 0, 0, width, height)
+        setPixels(output, 0, width, 0, 0, width, height)
     }
 }
